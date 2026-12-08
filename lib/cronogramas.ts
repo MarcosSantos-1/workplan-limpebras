@@ -50,6 +50,8 @@ export interface CronogramaDoc {
   criadoPor?: { uid: string; email: string | null };
   publicadoEm?: Timestamp | null;
   publicadoPor?: { uid: string; email: string | null } | null;
+  atualizadoEm?: Timestamp | null;
+  atualizadoPor?: { uid: string; email: string | null } | null;
 }
 
 const COL = "cronogramas";
@@ -72,8 +74,10 @@ export async function salvarCronograma(
   return ref.id;
 }
 
-export async function listarCronogramas(servico: string): Promise<CronogramaDoc[]> {
-  const snap = await getDocs(query(collection(db, COL), where("servico", "==", servico)));
+/** Lista os cronogramas de um serviço (ou de todos, sem `servico`), mais recentes primeiro. */
+export async function listarCronogramas(servico?: string): Promise<CronogramaDoc[]> {
+  const col = collection(db, COL);
+  const snap = await getDocs(servico ? query(col, where("servico", "==", servico)) : col);
   return snap.docs
     .map((d) => ({ id: d.id, ...(d.data() as CronogramaDoc) }))
     .sort((a, b) => (b.criadoEm?.toMillis?.() ?? 0) - (a.criadoEm?.toMillis?.() ?? 0));
@@ -96,6 +100,12 @@ export async function alterarStatus(id: string, status: StatusCronograma) {
     status,
     ...(status === "publicado" ? { publicadoEm: serverTimestamp(), publicadoPor: quem() } : {}),
   });
+}
+
+export async function renomearCronograma(id: string, titulo: string) {
+  const t = titulo.trim();
+  if (!t) throw new Error("O título não pode ficar vazio.");
+  await updateDoc(doc(db, COL, id), { titulo: t, atualizadoEm: serverTimestamp(), atualizadoPor: quem() });
 }
 
 export function paraSegmento(c: CronogramaDoc): SegmentoLinhaTempo {

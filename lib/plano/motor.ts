@@ -10,7 +10,7 @@
 
 import { addDays, eachDay, weekday, type IsoDate } from "./datas";
 import { facultativosNoPeriodo, feriadosNoPeriodo, type Feriado } from "./feriados";
-import { codigoMapa, numeroMapa, type ServicoConfig } from "./servicos";
+import { codigoDaEquipe, type ServicoConfig } from "./servicos";
 
 export interface ParametrosGeracao {
   dataInicio: IsoDate;
@@ -156,14 +156,16 @@ export function datasPorMapa(servico: ServicoConfig, dias: DiaOperado[]): Record
   for (const sub of servico.subs) {
     for (let slot = 1; slot <= servico.ciclo; slot++) {
       for (const eq of sub.equipes) {
-        out[codigoMapa(sub.codigo, eq.turno, servico.frequencia, servico.codigo, numeroMapa(eq, slot))] = [];
+        const c = codigoDaEquipe(servico, sub.codigo, eq, slot);
+        if (c) out[c] = [];
       }
     }
   }
   for (const d of dias) {
     for (const sub of servico.subs) {
       for (const eq of sub.equipes) {
-        out[codigoMapa(sub.codigo, eq.turno, servico.frequencia, servico.codigo, numeroMapa(eq, d.slot))].push(d.data);
+        const c = codigoDaEquipe(servico, sub.codigo, eq, d.slot);
+        if (c) out[c].push(d.data);
       }
     }
   }

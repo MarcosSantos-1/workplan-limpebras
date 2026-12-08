@@ -1,6 +1,6 @@
 # WorkPlan — Limpebras Lote III
 
-Gerador de cronogramas + plano de trabalho online. Protótipo com o serviço **GO (Cata-bagulho)**.
+Gerador de cronogramas + plano de trabalho online. Serviços: **GO (Cata-bagulho)**, **MT (Mutirão)** e **BL (Limpeza de bueiros)**.
 
 Next.js 16 · React 19 · Tailwind v4 · Firebase (Auth + Firestore) · ExcelJS · ADC Design Kit.
 
@@ -32,12 +32,18 @@ Mapa `CV10500GO0001` = sub `CV` · turno `1` · frequência `0500` · serviço `
 - Pula feriados nacionais, o estadual (09/07) e os municipais de SP (25/01, Sexta-feira Santa, Corpus Christi).
   Pontos facultativos (Carnaval, Cinzas, 24/12, 31/12) só são pulados se marcados.
 
+### MT e BL
+- Ciclo de **75 posições**, seg–sex desde 01/09/2025 (planilhas `docs/cronogramas/MT.xlsx` e `BL.xlsx`), 2 mapas por sub por dia:
+  posição *k* → mapas `2k−1` e `2k` (MT: os dois no 1º turno; BL: 1º turno ímpar, 2º turno par).
+- Mapas extras **0151–0160** (MT: MG 2º turno e ST 3º turno; BL: MG 3º turno) rodam junto com as posições 1–10 do ciclo.
+  Nas planilhas eles não seguem uma regra fixa; o sistema adota a regra do CRONOGRAMA2 do MT para os dois serviços.
+
 Código do motor: `lib/plano/` (`motor.ts`, `feriados.ts`, `servicos.ts`).
 
 ## Validações
 
 ```bash
-npm run validar:legado   # recria a planilha docs/cronogramas/GO.xlsx pela regra: 4.167 datas, 0 divergências
+npm run validar:legado   # recria GO.xlsx, MT.xlsx e BL.xlsx pela regra: 0 divergências (mapas extras 0151–0160 à parte)
 npm run validar:excel    # exporta e compara a aba CRONOGRAMA com o layout original
 ```
 
@@ -45,4 +51,5 @@ npm run validar:excel    # exporta e compara a aba CRONOGRAMA com o layout origi
 
 Um documento por cronograma: parâmetros, `dias` (`[{data, slot}]`), `mapas` (`{código: [datas]}`),
 `pulados`, `continuidade`, `status` (`rascunho` | `publicado` | `arquivado`), autor e datas.
+O título pode ser alterado depois (`atualizadoEm`/`atualizadoPor`); a listagem mostra os publicados por padrão.
 O campo `mapas` já está no formato para outros sistemas consumirem.

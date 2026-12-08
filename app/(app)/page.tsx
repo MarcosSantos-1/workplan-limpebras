@@ -2,20 +2,22 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, CalendarDays, CalendarOff, ChevronLeft, ChevronRight, Loader2, Sofa, Truck } from "lucide-react";
+import { AlertTriangle, CalendarDays, CalendarOff, ChevronLeft, ChevronRight, Loader2, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { BTN_SECONDARY, GLASS_CARD, PageHero, Pill, SectionTitle, SUB_CORES } from "@/components/design/kit";
 import { useLinhaTempo } from "@/hooks/useLinhaTempo";
 import { DIAS_SEMANA_CURTO, DIAS_SEMANA_LONGO, fmtBr, todayIso, weekday, type IsoDate } from "@/lib/plano/datas";
 import { feriadosNoPeriodo } from "@/lib/plano/feriados";
-import { GO, mapasDoSlot } from "@/lib/plano/servicos";
+import { mapasDoSlot, SERVICOS } from "@/lib/plano/servicos";
+import { SERVICO_UI, servicoIcone } from "@/components/cronograma/servico-icone";
 import { cn } from "@/lib/utils";
-
-const servico = GO;
 
 export default function PlanoDoDiaPage() {
   const [data, setData] = useState<IsoDate>(todayIso());
+  const [codigo, setCodigo] = useState("GO");
+  const servico = SERVICOS[codigo];
+  const IconeServico = servicoIcone(codigo);
   const { dias, publicados, carregando, erro } = useLinhaTempo(servico);
 
   const idx = useMemo(() => dias.findIndex((d) => d.data >= data), [dias, data]);
@@ -26,7 +28,7 @@ export default function PlanoDoDiaPage() {
   const proximos = idx >= 0 ? dias.slice(idx, idx + 12) : [];
 
   const origem = (id: string) =>
-    id === "legado" ? "Cronograma antigo (seg–sáb)" : publicados.find((p) => p.id === id)?.titulo ?? id;
+    id === "legado" ? `Cronograma antigo (${servico.legado.descricao})` : publicados.find((p) => p.id === id)?.titulo ?? id;
 
   return (
     <>
@@ -35,7 +37,7 @@ export default function PlanoDoDiaPage() {
         title="Plano do dia"
         subtitle={
           <>
-            Mapas programados para <b>{DIAS_SEMANA_LONGO[weekday(data)].toLowerCase()}, {fmtBr(data)}</b> — Cata-bagulho (GO)
+            Mapas programados para <b>{DIAS_SEMANA_LONGO[weekday(data)].toLowerCase()}, {fmtBr(data)}</b> — {servico.apelido} ({servico.codigo})
           </>
         }
         right={
@@ -64,6 +66,28 @@ export default function PlanoDoDiaPage() {
           </div>
         }
       />
+
+      <div className="inline-flex flex-wrap gap-1 self-start rounded-xl bg-muted/60 p-1">
+        {Object.values(SERVICOS).map((s) => {
+          const on = s.codigo === codigo;
+          const Icon = servicoIcone(s.codigo);
+          return (
+            <button
+              key={s.codigo}
+              type="button"
+              onClick={() => setCodigo(s.codigo)}
+              aria-pressed={on}
+              className={cn(
+                "inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium transition",
+                on ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <span className={cn("h-2 w-2 rounded-full", SERVICO_UI[s.codigo]?.dot)} />
+              <Icon className="h-4 w-4" /> {s.codigo} · {s.apelido}
+            </button>
+          );
+        })}
+      </div>
 
       {erro && (
         <div className="flex items-start gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-200">
@@ -106,7 +130,7 @@ export default function PlanoDoDiaPage() {
         <div className={cn("flex items-start gap-4 rounded-2xl p-6", GLASS_CARD)}>
           <CalendarOff className="h-8 w-8 shrink-0 text-rose-500" />
           <div>
-            <p className="text-lg font-semibold">Sem Cata-bagulho neste dia</p>
+            <p className="text-lg font-semibold">Sem {servico.apelido} neste dia</p>
             <p className="text-sm text-muted-foreground">
               {feriado ? `Feriado: ${feriado.nome}.` : `${DIAS_SEMANA_LONGO[weekday(data)]} não é dia de operação no cronograma vigente.`}{" "}
               {proximo && (
@@ -121,11 +145,11 @@ export default function PlanoDoDiaPage() {
 
       <section className={cn("space-y-4 rounded-2xl p-5", GLASS_CARD)}>
         <SectionTitle
-          icon={Sofa}
+          icon={IconeServico}
           title="Próximos dias operados"
           desc="Sequência do ciclo a partir da data escolhida."
           right={
-            <Link href="/gerador/go" className="text-sm font-medium text-emerald-600 hover:underline">
+            <Link href={`/gerador/${servico.codigo.toLowerCase()}`} className="text-sm font-medium text-emerald-600 hover:underline">
               Gerar novo cronograma →
             </Link>
           }

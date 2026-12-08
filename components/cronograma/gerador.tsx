@@ -15,7 +15,6 @@ import {
   Repeat,
   Save,
   Send,
-  Sofa,
   Timer,
   Trash2,
 } from "lucide-react";
@@ -40,16 +39,15 @@ import { useLinhaTempo } from "@/hooks/useLinhaTempo";
 import { addDays, DIAS_SEMANA_CURTO, fmtBr, makeIso, todayIso, weekday, type IsoDate } from "@/lib/plano/datas";
 import { facultativosNoPeriodo } from "@/lib/plano/feriados";
 import { calcularContinuidade, datasPorMapa, estatisticas, gerarDias } from "@/lib/plano/motor";
-import { GO, mapasDoSlot, slotDoMapa } from "@/lib/plano/servicos";
+import { mapasDoSlot, slotDoMapa, type ServicoConfig } from "@/lib/plano/servicos";
+import { servicoIcone } from "@/components/cronograma/servico-icone";
 import { salvarCronograma } from "@/lib/cronogramas";
 import { baixarExcel } from "@/lib/excel";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth";
 import { podeEditar } from "@/lib/usuarios";
 
-const servico = GO;
-
-function MapasDoSlotInline({ slot }: { slot: number }) {
+function MapasDoSlotInline({ servico, slot }: { servico: ServicoConfig; slot: number }) {
   return (
     <div className="flex flex-wrap gap-x-3 gap-y-1">
       {mapasDoSlot(servico, slot).map((s) => (
@@ -62,7 +60,17 @@ function MapasDoSlotInline({ slot }: { slot: number }) {
   );
 }
 
-export default function GeradorGOPage() {
+/** Resumo de uma posição do ciclo para o seletor: 1ª equipe da 1ª e da última sub. */
+function rotuloPosicao(servico: ServicoConfig, slot: number) {
+  const subs = mapasDoSlot(servico, slot);
+  const a = subs[0];
+  const b = subs.at(-1)!;
+  const fmt = (s: (typeof subs)[number]) => `${s.sub} ${s.equipes.map((e) => e.codigo.slice(-4)).join("/")}`;
+  return `Posição ${slot} — ${fmt(a)}${b !== a ? ` · ${fmt(b)}` : ""}`;
+}
+
+export function Gerador({ servico }: { servico: ServicoConfig }) {
+  const Icone = servicoIcone(servico.codigo);
   const router = useRouter();
   const { perfil } = useAuth();
   const editor = podeEditar(perfil);
@@ -82,7 +90,7 @@ export default function GeradorGOPage() {
   const [obs, setObs] = useState("");
   const [salvando, setSalvando] = useState<null | "rascunho" | "publicado">(null);
 
-  const continuidade = useMemo(() => calcularContinuidade(servico, dataInicio, segmentos), [dataInicio, segmentos]);
+  const continuidade = useMemo(() => calcularContinuidade(servico, dataInicio, segmentos), [servico, dataInicio, segmentos]);
   const slotInicial = slotManual ?? continuidade.slotInicial;
 
   const facultativos = useMemo(
@@ -105,17 +113,17 @@ export default function GeradorGOPage() {
     } catch {
       return null;
     }
-  }, [dataInicio, dataFim, slotInicial, diasSemana, diasExtras]);
+  }, [servico, dataInicio, dataFim, slotInicial, diasSemana, diasExtras]);
 
-  const stats = useMemo(() => (resultado ? estatisticas(servico, resultado.dias) : null), [resultado]);
+  const stats = useMemo(() => (resultado ? estatisticas(servico, resultado.dias) : null), [servico, resultado]);
   const tituloFinal =
     titulo.trim() ||
-    `GO · ${diasSemana.map((d) => DIAS_SEMANA_CURTO[d]).join("/")} · ${fmtBr(dataInicio)} a ${fmtBr(dataFim)}`;
+    `${servico.codigo} · ${diasSemana.map((d) => DIAS_SEMANA_CURTO[d]).join("/")} · ${fmtBr(dataInicio)} a ${fmtBr(dataFim)}`;
 
   const publicadoPosterior = publicados.find((p) => p.dataInicio >= dataInicio);
   const ultimo = continuidade.ultimoDia;
   const origemUltimo =
-    ultimo?.origem === "legado" ? "cronograma antigo (planilha seg–sáb)" : publicados.find((p) => p.id === ultimo?.origem)?.titulo;
+    ultimo?.origem === "legado" ? `cronograma antigo (${servico.legado.descricao})` : publicados.find((p) => p.id === ultimo?.origem)?.titulo;
   const textoContinuidade = ultimo
     ? `Último dia antes do início: ${fmtBr(ultimo.data)} (posição ${ultimo.slot}, ${origemUltimo}) → começa na posição ${slotInicial}${slotManual ? " (manual)" : ""}`
     : `Sem histórico antes do início → posição ${slotInicial}`;
@@ -182,19 +190,20 @@ export default function GeradorGOPage() {
         pulados: resultado.pulados,
         continuidade: textoContinuidade,
       },
-      `Cronograma_GO_${dataInicio}_a_${dataFim}.xlsx`,
+      `Cronograma_${servico.codigo}_${dataInicio}_a_${dataFim}.xlsx`,
     );
   }
 
   return (
     <>
       <PageHero
-        icon={Sofa}
-        title="Gerador · Cata-bagulho (GO)"
+        icon={Icone}
+        title={`Gerador · ${servico.apelido} (${servico.codigo})`}
         subtitle={
           <>
-            Frequência {servico.frequencia} · ciclo de {servico.ciclo} posições · CV, JT e MG com 24 mapas, ST com 36. Os mapas não
-            mudam — só as datas.
+            Frequência {servico.frequencia} · ciclo de {servico.ciclo} posições ·{" "}
+            {servico.subs.map((s) => `${s.codigo} ${Object.keys(datasPorMapa({ ...servico, subs: [s] }, [])).length}`).join(", ")} mapas. Os
+            mapas não mudam — só as datas.
           </>
         }
       />
@@ -278,7 +287,7 @@ export default function GeradorGOPage() {
           </div>
 
           <div>
-            <FieldLabel hint="Decretos, eventos, paralisações… qualquer dia em que GO não roda.">Outros dias sem operação</FieldLabel>
+            <FieldLabel hint={`Decretos, eventos, paralisações… qualquer dia em que ${servico.codigo} não roda.`}>Outros dias sem operação</FieldLabel>
             <div className="flex flex-col gap-2 sm:flex-row">
               <div className="sm:w-48">
                 <DatePicker value={novoExtraData} onChange={setNovoExtraData} placeholder="Data" />
@@ -336,7 +345,7 @@ export default function GeradorGOPage() {
                       <span className="text-muted-foreground">({DIAS_SEMANA_CURTO[weekday(ultimo.data)]}) · posição {ultimo.slot} · {origemUltimo}</span>
                     </p>
                     <div className="mt-2">
-                      <MapasDoSlotInline slot={ultimo.slot} />
+                      <MapasDoSlotInline servico={servico} slot={ultimo.slot} />
                     </div>
                   </>
                 ) : (
@@ -354,13 +363,13 @@ export default function GeradorGOPage() {
                   Posição {slotInicial} {slotManual !== null && <span className="font-normal text-amber-600">(definida manualmente)</span>}
                 </p>
                 <div className="mt-2">
-                  <MapasDoSlotInline slot={slotInicial} />
+                  <MapasDoSlotInline servico={servico} slot={slotInicial} />
                 </div>
               </div>
 
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <FieldLabel hint="Ex.: ST20500GO0008">Ajustar pelo mapa que deve rodar no 1º dia</FieldLabel>
+                  <FieldLabel hint={`Ex.: ${mapasDoSlot(servico, Math.min(8, servico.ciclo)).at(-1)!.equipes[0].codigo}`}>Ajustar pelo mapa que deve rodar no 1º dia</FieldLabel>
                   <Input
                     value={mapaRef}
                     onChange={(e) => aplicarMapaRef(e.target.value)}
@@ -381,7 +390,7 @@ export default function GeradorGOPage() {
                     <option value="">Automático (posição {continuidade.slotInicial})</option>
                     {Array.from({ length: servico.ciclo }, (_, i) => i + 1).map((s) => (
                       <option key={s} value={s}>
-                        Posição {s} — CV1 {String(2 * s - 1).padStart(4, "0")} · ST2 {String(s).padStart(4, "0")}
+                        {rotuloPosicao(servico, s)}
                       </option>
                     ))}
                   </select>

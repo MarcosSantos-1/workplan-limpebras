@@ -3,11 +3,13 @@
 import { use, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { toast } from "react-toastify";
-import { Archive, ArrowLeft, CalendarRange, CalendarX2, Download, Loader2, Send, Sofa } from "lucide-react";
+import { Archive, ArrowLeft, CalendarRange, CalendarX2, Download, Loader2, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { BTN_AMBER, BTN_EMERALD, BTN_SECONDARY, GLASS_CARD, PageHero, StatCard } from "@/components/design/kit";
 import { CronogramaPreview } from "@/components/cronograma/preview";
 import { StatusBadge } from "@/components/cronograma/status-badge";
+import { RenomearCronograma } from "@/components/cronograma/renomear-dialog";
+import { servicoIcone } from "@/components/cronograma/servico-icone";
 import { alterarStatus, obterCronograma, type CronogramaDoc, type StatusCronograma } from "@/lib/cronogramas";
 import { DIAS_SEMANA_CURTO, fmtBr } from "@/lib/plano/datas";
 import { estatisticas } from "@/lib/plano/motor";
@@ -42,6 +44,7 @@ export default function CronogramaDetalhePage({ params }: { params: Promise<{ id
   if (c === null) return <p className="text-sm text-muted-foreground">Cronograma não encontrado.</p>;
 
   const servico = SERVICOS[c.servico];
+  if (!servico) return <p className="text-sm text-muted-foreground">Serviço “{c.servico}” não reconhecido.</p>;
   const stats = estatisticas(servico, c.dias);
 
   async function mudar(status: StatusCronograma) {
@@ -72,12 +75,12 @@ export default function CronogramaDetalhePage({ params }: { params: Promise<{ id
         <ArrowLeft className="h-4 w-4" /> Cronogramas
       </Link>
       <PageHero
-        icon={Sofa}
+        icon={servicoIcone(c.servico)}
         title={c.titulo}
         subtitle={
           <span className="flex flex-wrap items-center gap-2">
             <StatusBadge status={c.status} />
-            {fmtBr(c.dataInicio)} → {fmtBr(c.dataFim)} · {c.diasSemana.map((d) => DIAS_SEMANA_CURTO[d]).join("/")}
+            {servico.codigo} · {servico.apelido} · {fmtBr(c.dataInicio)} → {fmtBr(c.dataFim)} · {c.diasSemana.map((d) => DIAS_SEMANA_CURTO[d]).join("/")}
           </span>
         }
       />
@@ -92,6 +95,7 @@ export default function CronogramaDetalhePage({ params }: { params: Promise<{ id
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          {editor && <RenomearCronograma id={id} titulo={c.titulo} onRenomeado={(titulo) => setC({ ...c, titulo })} />}
           <Button
             className={cn("h-9", BTN_SECONDARY)}
             onClick={() =>

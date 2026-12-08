@@ -60,8 +60,11 @@ service cloud.firestore {
         && request.resource.data.status in ['rascunho', 'publicado'];
       allow update: if isEditor()
         && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['status', 'publicadoEm', 'publicadoPor'])
-        && request.resource.data.status in ['rascunho', 'publicado', 'arquivado'];
+             .hasOnly(['status', 'publicadoEm', 'publicadoPor', 'titulo', 'atualizadoEm', 'atualizadoPor'])
+        && request.resource.data.status in ['rascunho', 'publicado', 'arquivado']
+        && request.resource.data.titulo is string
+        && request.resource.data.titulo.size() > 0
+        && request.resource.data.titulo.size() <= 200;
       allow delete: if false;
     }
   }

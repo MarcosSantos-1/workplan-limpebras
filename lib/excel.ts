@@ -2,7 +2,7 @@
  * Exportação do cronograma para Excel (roda no navegador).
  *
  * Abas:
- *   CRONOGRAMA — mesmo layout da planilha GO.xlsx (Turno | CV | ST | JT | MG | CRONOGRAMA1..N),
+ *   CRONOGRAMA — mesmo layout das planilhas legadas (GO.xlsx, MT.xlsx, BL.xlsx) (Turno | CV | ST | JT | MG | CRONOGRAMA1..N),
  *                datas separadas por ";" e quebradas em várias colunas para não estourar o limite de caracteres.
  *   DIARIO     — um dia por linha, com o mapa de cada equipe de cada sub.
  *   MAPAS      — um mapa por linha, com quantidade, primeira/última data e intervalo médio.
@@ -12,7 +12,7 @@
 
 import ExcelJS from "exceljs";
 import { DIAS_SEMANA_CURTO, fmtBr, weekday, type IsoDate } from "./plano/datas";
-import { codigoMapa, numeroMapa, type ServicoConfig } from "./plano/servicos";
+import { codigoDaEquipe, type ServicoConfig } from "./plano/servicos";
 import type { DiaOperado, DiaPulado } from "./plano/motor";
 
 export interface DadosExportacao {
@@ -72,18 +72,21 @@ export async function gerarWorkbook(d: DadosExportacao): Promise<ExcelJS.Workboo
   const cod = (subIdx: number, eqIdx: number, slot: number) => {
     const sub = subs[subIdx];
     const eq = sub.equipes[eqIdx];
-    return eq ? codigoMapa(sub.codigo, eq.turno, servico.frequencia, servico.codigo, numeroMapa(eq, slot)) : "";
+    return eq ? (codigoDaEquipe(servico, sub.codigo, eq, slot) ?? "") : "";
   };
   for (let slot = 1; slot <= servico.ciclo; slot++) {
     for (let i = 0; i < minEquipes; i++) {
       const turno = subs[0].equipes[i].turno;
+      if (subs.every((_, si) => !cod(si, i, slot))) continue;
       linhas.push({ turno: `${turno}°`, codigos: subs.map((_, si) => cod(si, i, slot)), slot });
     }
   }
   for (let i = minEquipes; i < maxEquipes; i++) {
     for (let slot = 1; slot <= servico.ciclo; slot++) {
       const ref = subs.find((s) => s.equipes[i])!;
-      linhas.push({ turno: `${ref.equipes[i].turno}°`, codigos: subs.map((_, si) => cod(si, i, slot)), slot });
+      const codigos = subs.map((_, si) => cod(si, i, slot));
+      if (codigos.every((c) => !c)) continue;
+      linhas.push({ turno: `${ref.equipes[i].turno}°`, codigos, slot });
     }
   }
 
@@ -109,9 +112,7 @@ export async function gerarWorkbook(d: DadosExportacao): Promise<ExcelJS.Workboo
       fmtBr(dia.data),
       DIAS_SEMANA_CURTO[weekday(dia.data)],
       dia.slot,
-      ...colunasEquipe.map((c) =>
-        codigoMapa(c.sub.codigo, c.eq.turno, servico.frequencia, servico.codigo, numeroMapa(c.eq, dia.slot)),
-      ),
+      ...colunasEquipe.map((c) => codigoDaEquipe(servico, c.sub.codigo, c.eq, dia.slot) ?? ""),
     ]);
     if (dia.slot === 1 && idx > 0) r.border = { top: { style: "medium", color: { argb: VERDE } } };
   });
@@ -125,6 +126,8 @@ export async function gerarWorkbook(d: DadosExportacao): Promise<ExcelJS.Workboo
   for (const sub of servico.subs) {
     for (const eq of sub.equipes) {
       for (let slot = 1; slot <= servico.ciclo; slot++) {
+        const codigo = codigoDaEquipe(servico, sub.codigo, eq, slot);
+        if (!codigo) continue;
         const datas = datasDoSlot.get(slot) ?? [];
         const intervalos = datas.slice(1).map((x, i) => (Date.parse(x) - Date.parse(datas[i])) / 86_400_000);
         const media = intervalos.length ? intervalos.reduce((a, b) => a + b, 0) / intervalos.length : null;
@@ -132,7 +135,7 @@ export async function gerarWorkbook(d: DadosExportacao): Promise<ExcelJS.Workboo
           sub.codigo,
           `${eq.turno}°`,
           eq.rotulo,
-          codigoMapa(sub.codigo, eq.turno, servico.frequencia, servico.codigo, numeroMapa(eq, slot)),
+          codigo,
           slot,
           datas.length,
           fmtBr(datas[0]),

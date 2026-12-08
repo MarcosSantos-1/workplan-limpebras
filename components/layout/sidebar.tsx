@@ -8,6 +8,8 @@ import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth";
 import { ehAdmin, PAPEL_LABEL, STATUS_LABEL } from "@/lib/usuarios";
 import { UserToolbar } from "@/components/motion-ui/user-toolbar";
+import { SERVICO_UI } from "@/components/cronograma/servico-icone";
+import { SERVICOS } from "@/lib/plano/servicos";
 
 type Item = { href: string; label: string; icon: LucideIcon; dot?: string; match?: "exact" | "prefix"; disabled?: boolean };
 
@@ -18,8 +20,13 @@ const principais: Item[] = [
 ];
 
 const servicos: Item[] = [
-  { href: "/gerador/go", label: "GO · Cata-bagulho", icon: Sofa, dot: "bg-emerald-500 shadow-emerald-500/40" },
-  ...["CV", "CA", "LE", "NH", "LF", "VM", "MT", "BL", "VJ", "VL", "VP", "VF"].map((s) => ({
+  ...Object.values(SERVICOS).map((s) => ({
+    href: `/gerador/${s.codigo.toLowerCase()}`,
+    label: `${s.codigo} · ${s.apelido}`,
+    icon: SERVICO_UI[s.codigo]?.icon ?? Sofa,
+    dot: SERVICO_UI[s.codigo]?.dot ?? "bg-zinc-400",
+  })),
+  ...["CV", "CA", "LE", "NH", "LF", "VM", "VJ", "VL", "VP", "VF"].map((s) => ({
     href: `/gerador/${s.toLowerCase()}`,
     label: s,
     icon: Sofa,

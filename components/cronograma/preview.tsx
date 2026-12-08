@@ -6,7 +6,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Input } from "@/components/ui/input";
 import { GLASS_CARD, Pill, SUB_CORES } from "@/components/design/kit";
 import { DIAS_SEMANA_CURTO, fmtBr, todayIso, weekday } from "@/lib/plano/datas";
-import { codigoMapa, numeroMapa, type ServicoConfig } from "@/lib/plano/servicos";
+import { codigoDaEquipe, equipeAtiva, type ServicoConfig } from "@/lib/plano/servicos";
 import type { DiaOperado, DiaPulado } from "@/lib/plano/motor";
 import { cn } from "@/lib/utils";
 
@@ -35,15 +35,18 @@ export function CronogramaPreview({
     const out: { sub: string; turno: number; rotulo: string; codigo: string; slot: number; datas: string[] }[] = [];
     for (const sub of servico.subs)
       for (const eq of sub.equipes)
-        for (let slot = 1; slot <= servico.ciclo; slot++)
+        for (let slot = 1; slot <= servico.ciclo; slot++) {
+          const codigo = codigoDaEquipe(servico, sub.codigo, eq, slot);
+          if (!codigo) continue;
           out.push({
             sub: sub.codigo,
             turno: eq.turno,
             rotulo: eq.rotulo,
-            codigo: codigoMapa(sub.codigo, eq.turno, servico.frequencia, servico.codigo, numeroMapa(eq, slot)),
+            codigo,
             slot,
             datas: porSlot.get(slot) ?? [],
           });
+        }
     const q = busca.trim().toUpperCase();
     return q ? out.filter((l) => l.codigo.includes(q) || l.sub === q) : out;
   }, [servico, porSlot, busca]);
@@ -56,7 +59,7 @@ export function CronogramaPreview({
       if (fmtBr(d.data).includes(q)) return true;
       return servico.subs.some((s) =>
         s.equipes.some((eq) =>
-          codigoMapa(s.codigo, eq.turno, servico.frequencia, servico.codigo, numeroMapa(eq, d.slot)).includes(qU),
+          (codigoDaEquipe(servico, s.codigo, eq, d.slot) ?? "").includes(qU),
         ),
       );
     });
@@ -115,11 +118,13 @@ export function CronogramaPreview({
                     {servico.subs.map((s) => (
                       <td key={s.codigo} className="px-3 py-1.5">
                         <div className="flex flex-col gap-0.5 font-mono text-xs">
-                          {s.equipes.map((eq) => (
-                            <span key={eq.id} title={eq.rotulo}>
-                              {codigoMapa(s.codigo, eq.turno, servico.frequencia, servico.codigo, numeroMapa(eq, d.slot))}
-                            </span>
-                          ))}
+                          {s.equipes
+                            .filter((eq) => equipeAtiva(eq, d.slot))
+                            .map((eq) => (
+                              <span key={eq.id} title={eq.rotulo}>
+                                {codigoDaEquipe(servico, s.codigo, eq, d.slot)}
+                              </span>
+                            ))}
                         </div>
                       </td>
                     ))}
