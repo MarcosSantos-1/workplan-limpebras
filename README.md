@@ -35,8 +35,11 @@ Mapa `CV10500GO0001` = sub `CV` · turno `1` · frequência `0500` · serviço `
 ### MT e BL
 - Ciclo de **75 posições**, seg–sex desde 01/09/2025 (planilhas `docs/cronogramas/MT.xlsx` e `BL.xlsx`), 2 mapas por sub por dia:
   posição *k* → mapas `2k−1` e `2k` (MT: os dois no 1º turno; BL: 1º turno ímpar, 2º turno par).
-- Mapas extras **0151–0160** (MT: MG 2º turno e ST 3º turno; BL: MG 3º turno) rodam junto com as posições 1–10 do ciclo.
-  Nas planilhas eles não seguem uma regra fixa; o sistema adota a regra do CRONOGRAMA2 do MT para os dois serviços.
+- Mapas extras **0151–0160** seguem o CRONOGRAMA2 de cada planilha (o CRONOGRAMA1 era trimestral):
+  - **MT** (MG 2º turno, ST 3º turno): junto com as posições 1–10 do ciclo principal — bate 100% com a planilha.
+  - **BL** (MG 3º turno): **trilha própria** de 85 dias operados — 10 dias com mapas + 75 parado
+    (01/06/2026 → 01/10/2026 = 85). O bloco de fev/2027 da planilha está 6 dias úteis depois (intervalo de 91);
+    pelo padrão ele cai em 05/02/2027. O gerador mostra a posição da trilha extra e permite ajustá-la.
 
 Código do motor: `lib/plano/` (`motor.ts`, `feriados.ts`, `servicos.ts`).
 

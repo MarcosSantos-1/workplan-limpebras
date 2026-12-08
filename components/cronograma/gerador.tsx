@@ -39,7 +39,7 @@ import { useLinhaTempo } from "@/hooks/useLinhaTempo";
 import { addDays, DIAS_SEMANA_CURTO, fmtBr, makeIso, todayIso, weekday, type IsoDate } from "@/lib/plano/datas";
 import { facultativosNoPeriodo } from "@/lib/plano/feriados";
 import { calcularContinuidade, datasPorMapa, estatisticas, gerarDias } from "@/lib/plano/motor";
-import { mapasDoSlot, slotDoMapa, type ServicoConfig } from "@/lib/plano/servicos";
+import { ehExtra, mapasDoSlot, posicaoDoMapa, type Posicao, type ServicoConfig } from "@/lib/plano/servicos";
 import { servicoIcone } from "@/components/cronograma/servico-icone";
 import { salvarCronograma } from "@/lib/cronogramas";
 import { baixarExcel } from "@/lib/excel";
@@ -47,10 +47,10 @@ import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth";
 import { podeEditar } from "@/lib/usuarios";
 
-function MapasDoSlotInline({ servico, slot }: { servico: ServicoConfig; slot: number }) {
+function MapasDoSlotInline({ servico, pos }: { servico: ServicoConfig; pos: Posicao }) {
   return (
     <div className="flex flex-wrap gap-x-3 gap-y-1">
-      {mapasDoSlot(servico, slot).map((s) => (
+      {mapasDoSlot(servico, pos).map((s) => (
         <span key={s.sub} className="inline-flex items-center gap-1.5">
           <Pill className={SUB_CORES[s.sub]}>{s.sub}</Pill>
           <span className="font-mono text-xs">{s.equipes.map((e) => e.codigo.slice(-4)).join(" · ")}</span>
@@ -60,9 +60,26 @@ function MapasDoSlotInline({ servico, slot }: { servico: ServicoConfig; slot: nu
   );
 }
 
+/** Equipes da trilha extra (para descrever as posições dela). */
+function equipesExtras(servico: ServicoConfig) {
+  return servico.subs.flatMap((s) => s.equipes.filter(ehExtra).map((eq) => ({ sub: s.codigo, eq })));
+}
+
+/** Mapas da trilha extra numa posição dela (só equipes extras). */
+function mapasExtras(servico: ServicoConfig, slotExtra: number | undefined) {
+  return mapasDoSlot(servico, { slot: 1, slotExtra }).flatMap((s) =>
+    s.equipes.filter((e) => ehExtra(e.equipe)).map((e) => `${s.sub}${e.equipe.turno} ${e.codigo.slice(-4)}`),
+  );
+}
+
+function rotuloPosicaoExtra(servico: ServicoConfig, slot: number) {
+  const ativos = mapasExtras(servico, slot);
+  return `Posição ${slot} — ${ativos.length ? ativos.join(" · ") : "sem mapa (parado)"}`;
+}
+
 /** Resumo de uma posição do ciclo para o seletor: 1ª equipe da 1ª e da última sub. */
 function rotuloPosicao(servico: ServicoConfig, slot: number) {
-  const subs = mapasDoSlot(servico, slot);
+  const subs = mapasDoSlot(servico, { slot });
   const a = subs[0];
   const b = subs.at(-1)!;
   const fmt = (s: (typeof subs)[number]) => `${s.sub} ${s.equipes.map((e) => e.codigo.slice(-4)).join("/")}`;
@@ -81,6 +98,7 @@ export function Gerador({ servico }: { servico: ServicoConfig }) {
   const [dataFim, setDataFim] = useState<IsoDate>(makeIso(Number(amanha.slice(0, 4)) + 1, 12, 31));
   const [diasSemana, setDiasSemana] = useState<number[]>([1, 2, 3, 4, 5]);
   const [slotManual, setSlotManual] = useState<number | null>(null);
+  const [slotExtraManual, setSlotExtraManual] = useState<number | null>(null);
   const [mapaRef, setMapaRef] = useState("");
   const [facultMarcados, setFacultMarcados] = useState<string[]>([]);
   const [extras, setExtras] = useState<{ data: IsoDate; nome: string }[]>([]);
@@ -92,6 +110,12 @@ export function Gerador({ servico }: { servico: ServicoConfig }) {
 
   const continuidade = useMemo(() => calcularContinuidade(servico, dataInicio, segmentos), [servico, dataInicio, segmentos]);
   const slotInicial = slotManual ?? continuidade.slotInicial;
+  const temExtra = !!servico.cicloExtra;
+  const slotExtraInicial = temExtra ? (slotExtraManual ?? continuidade.slotExtraInicial ?? 1) : undefined;
+  const posInicial: Posicao = { slot: slotInicial, slotExtra: slotExtraInicial };
+  const extrasDesc = equipesExtras(servico)
+    .map((x) => `${x.sub} ${x.eq.rotulo}`)
+    .join(", ");
 
   const facultativos = useMemo(
     () => (dataFim >= dataInicio ? facultativosNoPeriodo(dataInicio, dataFim).filter((f) => diasSemana.includes(weekday(f.data))) : []),
@@ -109,11 +133,17 @@ export function Gerador({ servico }: { servico: ServicoConfig }) {
   const resultado = useMemo(() => {
     if (!dataInicio || !dataFim || dataFim < dataInicio || diasSemana.length === 0) return null;
     try {
-      return gerarDias(servico, { dataInicio, dataFim, slotInicial, diasSemana, diasExtrasSemOperacao: diasExtras });
+      return gerarDias(servico, { dataInicio, dataFim, slotInicial, slotExtraInicial, diasSemana, diasExtrasSemOperacao: diasExtras });
     } catch {
       return null;
     }
-  }, [servico, dataInicio, dataFim, slotInicial, diasSemana, diasExtras]);
+  }, [servico, dataInicio, dataFim, slotInicial, slotExtraInicial, diasSemana, diasExtras]);
+
+  /** Próximo dia (no período) em que a trilha extra tem mapa. */
+  const proximoExtra = useMemo(
+    () => (temExtra ? resultado?.dias.find((d) => mapasExtras(servico, d.slotExtra).length > 0) : undefined),
+    [servico, temExtra, resultado],
+  );
 
   const stats = useMemo(() => (resultado ? estatisticas(servico, resultado.dias) : null), [servico, resultado]);
   const tituloFinal =
@@ -124,14 +154,19 @@ export function Gerador({ servico }: { servico: ServicoConfig }) {
   const ultimo = continuidade.ultimoDia;
   const origemUltimo =
     ultimo?.origem === "legado" ? `cronograma antigo (${servico.legado.descricao})` : publicados.find((p) => p.id === ultimo?.origem)?.titulo;
-  const textoContinuidade = ultimo
-    ? `Último dia antes do início: ${fmtBr(ultimo.data)} (posição ${ultimo.slot}, ${origemUltimo}) → começa na posição ${slotInicial}${slotManual ? " (manual)" : ""}`
-    : `Sem histórico antes do início → posição ${slotInicial}`;
+  const textoExtra = temExtra
+    ? ` · trilha extra (${extrasDesc}): ${ultimo?.slotExtra ? `posição ${ultimo.slotExtra} → ` : ""}posição ${slotExtraInicial} de ${servico.cicloExtra}${slotExtraManual ? " (manual)" : ""}`
+    : "";
+  const textoContinuidade =
+    (ultimo
+      ? `Último dia antes do início: ${fmtBr(ultimo.data)} (posição ${ultimo.slot}, ${origemUltimo}) → começa na posição ${slotInicial}${slotManual ? " (manual)" : ""}`
+      : `Sem histórico antes do início → posição ${slotInicial}`) + textoExtra;
 
   function aplicarMapaRef(v: string) {
     setMapaRef(v);
-    const s = slotDoMapa(servico, v);
-    if (s) setSlotManual(s);
+    const p = posicaoDoMapa(servico, v);
+    if (p?.trilha === "extra") setSlotExtraManual(p.slot);
+    else if (p) setSlotManual(p.slot);
   }
 
   async function salvar(status: "rascunho" | "publicado") {
@@ -153,6 +188,7 @@ export function Gerador({ servico }: { servico: ServicoConfig }) {
         dataInicio,
         dataFim,
         slotInicial,
+        ...(slotExtraInicial !== undefined ? { slotExtraInicial } : {}),
         diasSemana,
         diasExtrasSemOperacao: diasExtras,
         dias: resultado.dias,
@@ -163,6 +199,7 @@ export function Gerador({ servico }: { servico: ServicoConfig }) {
           ultimoSlot: ultimo?.slot ?? null,
           origem: ultimo?.origem ?? null,
           slotManual: slotManual !== null,
+          ...(temExtra ? { ultimoSlotExtra: ultimo?.slotExtra ?? null, slotExtraManual: slotExtraManual !== null } : {}),
         },
         status,
         versaoMotor: 1,
@@ -345,7 +382,7 @@ export function Gerador({ servico }: { servico: ServicoConfig }) {
                       <span className="text-muted-foreground">({DIAS_SEMANA_CURTO[weekday(ultimo.data)]}) · posição {ultimo.slot} · {origemUltimo}</span>
                     </p>
                     <div className="mt-2">
-                      <MapasDoSlotInline servico={servico} slot={ultimo.slot} />
+                      <MapasDoSlotInline servico={servico} pos={ultimo} />
                     </div>
                   </>
                 ) : (
@@ -363,18 +400,56 @@ export function Gerador({ servico }: { servico: ServicoConfig }) {
                   Posição {slotInicial} {slotManual !== null && <span className="font-normal text-amber-600">(definida manualmente)</span>}
                 </p>
                 <div className="mt-2">
-                  <MapasDoSlotInline servico={servico} slot={slotInicial} />
+                  <MapasDoSlotInline servico={servico} pos={posInicial} />
                 </div>
               </div>
 
+              {temExtra && (
+                <div className="rounded-xl border border-violet-500/40 bg-violet-500/10 p-3 text-sm">
+                  <p className="text-[10px] uppercase tracking-wide text-violet-700 dark:text-violet-300">
+                    Trilha extra · {extrasDesc} · ciclo próprio de {servico.cicloExtra} dias operados
+                  </p>
+                  <p className="mt-1">
+                    {ultimo?.slotExtra !== undefined && (
+                      <span className="text-muted-foreground">Em {fmtBr(ultimo.data)}: posição {ultimo.slotExtra} → </span>
+                    )}
+                    <b>
+                      começa na posição {slotExtraInicial} de {servico.cicloExtra}
+                    </b>
+                    {slotExtraManual !== null && <span className="text-amber-600"> (definida manualmente)</span>}
+                  </p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {proximoExtra
+                      ? `Próximo bloco com mapas no período: a partir de ${fmtBr(proximoExtra.data)} (posição ${proximoExtra.slotExtra}).`
+                      : "Nenhum mapa da trilha extra cai no período."}
+                  </p>
+                  <select
+                    value={slotExtraManual ?? ""}
+                    onChange={(e) => {
+                      setSlotExtraManual(e.target.value ? Number(e.target.value) : null);
+                      setMapaRef("");
+                    }}
+                    className="mt-2 h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+                    aria-label="Posição inicial da trilha extra"
+                  >
+                    <option value="">Automático (posição {continuidade.slotExtraInicial ?? 1})</option>
+                    {Array.from({ length: servico.cicloExtra! }, (_, i) => i + 1).map((n) => (
+                      <option key={n} value={n}>
+                        {rotuloPosicaoExtra(servico, n)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <FieldLabel hint={`Ex.: ${mapasDoSlot(servico, Math.min(8, servico.ciclo)).at(-1)!.equipes[0].codigo}`}>Ajustar pelo mapa que deve rodar no 1º dia</FieldLabel>
+                  <FieldLabel hint={`Ex.: ${mapasDoSlot(servico, { slot: Math.min(8, servico.ciclo) }).at(-1)!.equipes[0].codigo}`}>Ajustar pelo mapa que deve rodar no 1º dia</FieldLabel>
                   <Input
                     value={mapaRef}
                     onChange={(e) => aplicarMapaRef(e.target.value)}
                     placeholder="Código do mapa"
-                    className={cn("font-mono uppercase", mapaRef && !slotDoMapa(servico, mapaRef) && "border-red-500")}
+                    className={cn("font-mono uppercase", mapaRef && !posicaoDoMapa(servico, mapaRef) && "border-red-500")}
                   />
                 </div>
                 <div>

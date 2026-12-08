@@ -10,13 +10,20 @@
 
 import { addDays, eachDay, weekday, type IsoDate } from "./datas";
 import { facultativosNoPeriodo, feriadosNoPeriodo, type Feriado } from "./feriados";
-import { codigoDaEquipe, type ServicoConfig } from "./servicos";
+import { codigoDaEquipe, mapasDaSub, type ServicoConfig } from "./servicos";
+
+/** Posição p+k num ciclo de tamanho n (1..n), aceitando k negativo. */
+function avancar(slot: number, k: number, ciclo: number): number {
+  return ((((slot - 1 + k) % ciclo) + ciclo) % ciclo) + 1;
+}
 
 export interface ParametrosGeracao {
   dataInicio: IsoDate;
   dataFim: IsoDate;
   /** Slot executado no primeiro dia operado. */
   slotInicial: number;
+  /** Slot da trilha extra no primeiro dia operado (serviços com `cicloExtra`). */
+  slotExtraInicial?: number;
   /** 0=dom … 6=sáb. Padrão novo: seg–sex. */
   diasSemana: number[];
   /** Datas adicionais sem operação (pontos facultativos marcados, decretos etc.). */
@@ -26,6 +33,8 @@ export interface ParametrosGeracao {
 export interface DiaOperado {
   data: IsoDate;
   slot: number;
+  /** Posição da trilha extra (só em serviços com `cicloExtra`). */
+  slotExtra?: number;
 }
 
 export interface DiaPulado {
@@ -52,6 +61,9 @@ export function slotAnterior(slot: number, ciclo: number): number {
 export function gerarDias(servico: ServicoConfig, p: ParametrosGeracao): ResultadoGeracao {
   if (p.dataFim < p.dataInicio) throw new Error("Data fim anterior à data início.");
   if (p.slotInicial < 1 || p.slotInicial > servico.ciclo) throw new Error("Slot inicial inválido.");
+  const cicloExtra = servico.cicloExtra;
+  let slotExtra = cicloExtra ? (p.slotExtraInicial ?? 1) : undefined;
+  if (cicloExtra && (slotExtra! < 1 || slotExtra! > cicloExtra)) throw new Error("Slot inicial da trilha extra inválido.");
 
   const feriados = feriadosNoPeriodo(p.dataInicio, p.dataFim);
   const mapaFeriado = new Map(feriados.map((f) => [f.data, f]));
@@ -73,7 +85,12 @@ export function gerarDias(servico: ServicoConfig, p: ParametrosGeracao): Resulta
       pulados.push({ data: d, motivo: ex.nome || "Sem operação", tipo: "extra" });
       continue;
     }
-    dias.push({ data: d, slot });
+    if (cicloExtra) {
+      dias.push({ data: d, slot, slotExtra });
+      slotExtra = proximoSlot(slotExtra!, cicloExtra);
+    } else {
+      dias.push({ data: d, slot });
+    }
     slot = proximoSlot(slot, servico.ciclo);
   }
   return { dias, pulados, feriados };
@@ -106,6 +123,13 @@ export function gerarLegado(servico: ServicoConfig, ate: IsoDate): SegmentoLinha
     diasSemana: leg.diasSemana,
     diasExtrasSemOperacao: extras,
   });
+  // Trilha extra: alinha pela data-âncora contando dias operados (para frente e para trás).
+  if (servico.cicloExtra && leg.ancoraExtra) {
+    const n = servico.cicloExtra;
+    const idx = r.dias.findIndex((d) => d.data >= leg.ancoraExtra!.data);
+    const base = idx >= 0 ? idx : r.dias.length;
+    r.dias.forEach((d, i) => (d.slotExtra = avancar(leg.ancoraExtra!.slot, i - base, n)));
+  }
   return { id: "legado", rotulo: leg.descricao, dataInicio: leg.ancora, dataFim: ate, dias: r.dias };
 }
 
@@ -129,6 +153,8 @@ export function linhaDoTempo(segmentos: SegmentoLinhaTempo[]): (DiaOperado & { o
 export interface Continuidade {
   ultimoDia: (DiaOperado & { origem: string }) | null;
   slotInicial: number;
+  /** Só em serviços com `cicloExtra`. */
+  slotExtraInicial?: number;
 }
 
 /** Slot que deve abrir um cronograma que começa em `dataInicio`. */
@@ -143,6 +169,9 @@ export function calcularContinuidade(
   return {
     ultimoDia: ultimo,
     slotInicial: ultimo ? proximoSlot(ultimo.slot, servico.ciclo) : 1,
+    ...(servico.cicloExtra
+      ? { slotExtraInicial: ultimo?.slotExtra ? proximoSlot(ultimo.slotExtra, servico.cicloExtra) : 1 }
+      : {}),
   };
 }
 
@@ -153,18 +182,11 @@ export function calcularContinuidade(
 /** Datas de execução de cada mapa: { CV10500GO0001: [datas…] } */
 export function datasPorMapa(servico: ServicoConfig, dias: DiaOperado[]): Record<string, IsoDate[]> {
   const out: Record<string, IsoDate[]> = {};
-  for (const sub of servico.subs) {
-    for (let slot = 1; slot <= servico.ciclo; slot++) {
-      for (const eq of sub.equipes) {
-        const c = codigoDaEquipe(servico, sub.codigo, eq, slot);
-        if (c) out[c] = [];
-      }
-    }
-  }
+  for (const sub of servico.subs) for (const m of mapasDaSub(servico, sub)) out[m.codigo] = [];
   for (const d of dias) {
     for (const sub of servico.subs) {
       for (const eq of sub.equipes) {
-        const c = codigoDaEquipe(servico, sub.codigo, eq, d.slot);
+        const c = codigoDaEquipe(servico, sub.codigo, eq, d);
         if (c) out[c].push(d.data);
       }
     }

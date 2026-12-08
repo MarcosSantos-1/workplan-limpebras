@@ -7,6 +7,10 @@
  * Modelo de execução: o serviço roda num CICLO de N "posições" (slots).
  * Cada dia operado executa o slot seguinte do ciclo, em TODAS as subs ao mesmo tempo.
  * Cada equipe de cada sub transforma o slot em um número de mapa:  numero = passo × slot + offset.
+ *
+ * Trilha extra (opcional): algumas equipes têm um ciclo próprio (`cicloExtra`), que também avança
+ * um passo por dia operado, mas independente do ciclo principal. Ex.: BL, 3º turno do MG — 10 dias
+ * com mapas (0151–0160) e 75 dias parado = ciclo de 85.
  */
 
 export type SubCodigo = "CV" | "JT" | "MG" | "ST";
@@ -20,6 +24,14 @@ export interface EquipeConfig {
   offset: number;
   /** Equipe que só roda em parte do ciclo (ex.: mapas extras nos slots 1–10). Ausente = ciclo inteiro. */
   slots?: { de: number; ate: number };
+  /** "extra" = segue o ciclo próprio do serviço (`cicloExtra`) em vez do ciclo principal. */
+  trilha?: "principal" | "extra";
+}
+
+/** Posição de um dia: slot do ciclo principal e, se o serviço tiver, da trilha extra. */
+export interface Posicao {
+  slot: number;
+  slotExtra?: number;
 }
 
 export interface SubConfig {
@@ -37,6 +49,8 @@ export interface ServicoConfig {
   frequenciaDescricao: string;
   /** Quantidade de posições do ciclo (dias operados para passar por todos os mapas). */
   ciclo: number;
+  /** Tamanho do ciclo da trilha extra (equipes com `trilha: "extra"`). */
+  cicloExtra?: number;
   subs: SubConfig[];
   /** Regra do cronograma que estava rodando antes do sistema (para dar continuidade). */
   legado: {
@@ -46,6 +60,8 @@ export interface ServicoConfig {
     diasSemana: number[]; // 0=dom … 6=sáb
     /** Dias que a planilha antiga pulou além dos feriados oficiais (pontos facultativos). */
     diasExtrasSemOperacao: string[];
+    /** Data em que a trilha extra executou a posição `slot` (as outras datas saem contando dias operados). */
+    ancoraExtra?: { data: string; slot: number };
   };
 }
 
@@ -99,9 +115,12 @@ function equipesAB(turno: 1 | 2 | 3): EquipeConfig[] {
   ];
 }
 
-/** Equipe extra com os mapas 0151–0160, que roda junto com as posições 1–10 do ciclo. */
-function equipeExtra(turno: 1 | 2 | 3): EquipeConfig {
-  return { id: `T${turno}X`, rotulo: `${turno}º turno · mapas 151–160`, turno, passo: 1, offset: 150, slots: { de: 1, ate: 10 } };
+/**
+ * Equipe extra com os mapas 0151–0160, nas posições 1–10 de um ciclo.
+ * trilha "principal": junto com o ciclo principal (MT). "extra": ciclo próprio (BL).
+ */
+function equipeExtra(turno: 1 | 2 | 3, trilha: "principal" | "extra" = "principal"): EquipeConfig {
+  return { id: `T${turno}X`, rotulo: `${turno}º turno · mapas 151–160`, turno, passo: 1, offset: 150, slots: { de: 1, ate: 10 }, trilha };
 }
 
 /**
@@ -132,19 +151,22 @@ export const MT: ServicoConfig = {
 
 /**
  * BL — Limpeza de bueiros. Planilha BL.xlsx: 150 mapas por sub (1º turno ímpares, 2º turno pares,
- * ciclo de 75 dias úteis), seg–sex desde 01/09/2025. MG tem mais 10 mapas de 3º turno (0151–0160).
+ * ciclo de 75 dias úteis), seg–sex desde 01/09/2025. MG tem mais 10 mapas de 3º turno (0151–0160)
+ * em ciclo próprio (CRONOGRAMA2): 10 dias com mapas + 75 dias parado = 85 dias operados
+ * (01/06/2026 → 01/10/2026 = 85).
  */
 export const BL: ServicoConfig = {
   codigo: "BL",
   nome: "Limpeza de bueiros",
   apelido: "Limpeza de bueiros",
   frequencia: "0700",
-  frequenciaDescricao: "A cada 75 dias úteis",
+  frequenciaDescricao: "A cada 75 dias úteis (3º turno MG: a cada 85)",
   ciclo: 75,
+  cicloExtra: 85,
   subs: [
     { codigo: "CV", nome: SUBS.CV, equipes: DUAS_EQUIPES },
     { codigo: "JT", nome: SUBS.JT, equipes: DUAS_EQUIPES },
-    { codigo: "MG", nome: SUBS.MG, equipes: [...DUAS_EQUIPES, equipeExtra(3)] },
+    { codigo: "MG", nome: SUBS.MG, equipes: [...DUAS_EQUIPES, equipeExtra(3, "extra")] },
     { codigo: "ST", nome: SUBS.ST, equipes: DUAS_EQUIPES },
   ],
   legado: {
@@ -153,19 +175,42 @@ export const BL: ServicoConfig = {
     slotAncora: 1,
     diasSemana: [1, 2, 3, 4, 5],
     diasExtrasSemOperacao: [],
+    ancoraExtra: { data: "2026-06-01", slot: 1 },
   },
 };
 
 export const SERVICOS: Record<string, ServicoConfig> = { GO, MT, BL };
 
-/** A equipe roda neste slot? */
-export function equipeAtiva(eq: EquipeConfig, slot: number): boolean {
+export function ehExtra(eq: EquipeConfig): boolean {
+  return eq.trilha === "extra";
+}
+
+/** Slot que a equipe usa numa posição (o da trilha dela), ou null se a trilha não tem posição. */
+export function slotDaEquipe(eq: EquipeConfig, pos: Posicao): number | null {
+  return ehExtra(eq) ? (pos.slotExtra ?? null) : pos.slot;
+}
+
+/** Tamanho do ciclo da trilha da equipe. */
+export function cicloDaEquipe(servico: ServicoConfig, eq: EquipeConfig): number {
+  return ehExtra(eq) ? (servico.cicloExtra ?? servico.ciclo) : servico.ciclo;
+}
+
+/** A equipe roda neste slot (da trilha dela)? */
+export function equipeAtivaNoSlot(eq: EquipeConfig, slot: number): boolean {
   return !eq.slots || (slot >= eq.slots.de && slot <= eq.slots.ate);
 }
 
-/** Código do mapa de uma equipe num slot (null se a equipe não roda nesse slot). */
-export function codigoDaEquipe(servico: ServicoConfig, sub: string, eq: EquipeConfig, slot: number): string | null {
-  return equipeAtiva(eq, slot) ? codigoMapa(sub, eq.turno, servico.frequencia, servico.codigo, numeroMapa(eq, slot)) : null;
+/** A equipe roda nesta posição? */
+export function equipeAtiva(eq: EquipeConfig, pos: Posicao): boolean {
+  const s = slotDaEquipe(eq, pos);
+  return s !== null && equipeAtivaNoSlot(eq, s);
+}
+
+/** Código do mapa de uma equipe numa posição (null se a equipe não roda). */
+export function codigoDaEquipe(servico: ServicoConfig, sub: string, eq: EquipeConfig, pos: Posicao): string | null {
+  const s = slotDaEquipe(eq, pos);
+  if (s === null || !equipeAtivaNoSlot(eq, s)) return null;
+  return codigoMapa(sub, eq.turno, servico.frequencia, servico.codigo, numeroMapa(eq, s));
 }
 
 export function codigoMapa(sub: string, turno: number, frequencia: string, servico: string, numero: number): string {
@@ -176,39 +221,41 @@ export function numeroMapa(eq: EquipeConfig, slot: number): number {
   return eq.passo * slot + eq.offset;
 }
 
-/** Todos os mapas de uma sub (na ordem do ciclo). */
+/** Todos os mapas de uma sub, com o slot (da trilha da equipe) em que cada um roda. */
 export function mapasDaSub(servico: ServicoConfig, sub: SubConfig) {
   const out: { codigo: string; slot: number; equipe: EquipeConfig }[] = [];
-  for (let slot = 1; slot <= servico.ciclo; slot++) {
-    for (const eq of sub.equipes) {
-      if (!equipeAtiva(eq, slot)) continue;
-      out.push({
-        codigo: codigoMapa(sub.codigo, eq.turno, servico.frequencia, servico.codigo, numeroMapa(eq, slot)),
-        slot,
-        equipe: eq,
-      });
+  for (const eq of sub.equipes) {
+    for (let slot = 1; slot <= cicloDaEquipe(servico, eq); slot++) {
+      if (!equipeAtivaNoSlot(eq, slot)) continue;
+      out.push({ codigo: codigoMapa(sub.codigo, eq.turno, servico.frequencia, servico.codigo, numeroMapa(eq, slot)), slot, equipe: eq });
     }
   }
   return out;
 }
 
-/** Mapas executados por cada equipe de cada sub em um slot. */
-export function mapasDoSlot(servico: ServicoConfig, slot: number) {
+/** Mapas executados por cada equipe de cada sub numa posição. */
+export function mapasDoSlot(servico: ServicoConfig, pos: Posicao) {
   return servico.subs.map((sub) => ({
     sub: sub.codigo,
     nome: sub.nome,
-    equipes: sub.equipes.filter((eq) => equipeAtiva(eq, slot)).map((eq) => ({
-      equipe: eq,
-      codigo: codigoMapa(sub.codigo, eq.turno, servico.frequencia, servico.codigo, numeroMapa(eq, slot)),
-    })),
+    equipes: sub.equipes.flatMap((eq) => {
+      const codigo = codigoDaEquipe(servico, sub.codigo, eq, pos);
+      return codigo ? [{ equipe: eq, codigo }] : [];
+    }),
   }));
 }
 
-/** Descobre o slot de um código de mapa (ex.: ST20500GO0008 → 8). */
-export function slotDoMapa(servico: ServicoConfig, codigo: string): number | null {
+/** Descobre a trilha e o slot de um código de mapa (ex.: ST20500GO0008 → principal 8). */
+export function posicaoDoMapa(servico: ServicoConfig, codigo: string): { trilha: "principal" | "extra"; slot: number } | null {
   const c = codigo.trim().toUpperCase();
   for (const sub of servico.subs) {
-    for (const m of mapasDaSub(servico, sub)) if (m.codigo === c) return m.slot;
+    for (const m of mapasDaSub(servico, sub)) if (m.codigo === c) return { trilha: ehExtra(m.equipe) ? "extra" : "principal", slot: m.slot };
   }
   return null;
+}
+
+/** Slot do ciclo principal de um código de mapa (null se não existe ou é da trilha extra). */
+export function slotDoMapa(servico: ServicoConfig, codigo: string): number | null {
+  const p = posicaoDoMapa(servico, codigo);
+  return p?.trilha === "principal" ? p.slot : null;
 }

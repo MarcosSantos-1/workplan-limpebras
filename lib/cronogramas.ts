@@ -38,12 +38,21 @@ export interface CronogramaDoc {
   dataInicio: IsoDate;
   dataFim: IsoDate;
   slotInicial: number;
+  /** Só em serviços com trilha extra (BL). */
+  slotExtraInicial?: number;
   diasSemana: number[];
   diasExtrasSemOperacao: { data: IsoDate; nome: string }[];
   dias: DiaOperado[];
   mapas: Record<string, IsoDate[]>;
   pulados: DiaPulado[];
-  continuidade: { ultimaData: IsoDate | null; ultimoSlot: number | null; origem: string | null; slotManual: boolean };
+  continuidade: {
+    ultimaData: IsoDate | null;
+    ultimoSlot: number | null;
+    origem: string | null;
+    slotManual: boolean;
+    ultimoSlotExtra?: number | null;
+    slotExtraManual?: boolean;
+  };
   status: StatusCronograma;
   versaoMotor: number;
   criadoEm?: Timestamp;

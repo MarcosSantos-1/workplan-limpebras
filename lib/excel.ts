@@ -12,8 +12,8 @@
 
 import ExcelJS from "exceljs";
 import { DIAS_SEMANA_CURTO, fmtBr, weekday, type IsoDate } from "./plano/datas";
-import { codigoDaEquipe, type ServicoConfig } from "./plano/servicos";
-import type { DiaOperado, DiaPulado } from "./plano/motor";
+import { cicloDaEquipe, codigoDaEquipe, mapasDaSub, type ServicoConfig } from "./plano/servicos";
+import { datasPorMapa, type DiaOperado, type DiaPulado } from "./plano/motor";
 
 export interface DadosExportacao {
   servico: ServicoConfig;
@@ -54,48 +54,44 @@ export async function gerarWorkbook(d: DadosExportacao): Promise<ExcelJS.Workboo
   wb.creator = "WorkPlan Limpebras";
   wb.created = new Date();
 
-  const datasDoSlot = new Map<number, IsoDate[]>();
-  for (const dia of d.dias) {
-    const l = datasDoSlot.get(dia.slot) ?? [];
-    l.push(dia.data);
-    datasDoSlot.set(dia.slot, l);
-  }
-
   // ---------------- CRONOGRAMA (layout legado) ----------------
   const ordemSubs = ["CV", "ST", "JT", "MG"].filter((s) => servico.subs.some((x) => x.codigo === s));
   const subs = ordemSubs.map((c) => servico.subs.find((s) => s.codigo === c)!);
   const minEquipes = Math.min(...subs.map((s) => s.equipes.length));
   const maxEquipes = Math.max(...subs.map((s) => s.equipes.length));
 
-  type Linha = { turno: string; codigos: (string | "")[]; slot: number };
+  const porMapa = datasPorMapa(servico, d.dias);
+  type Linha = { turno: string; codigos: (string | "")[] };
   const linhas: Linha[] = [];
+  // slot vale para a trilha da equipe (principal ou extra)
   const cod = (subIdx: number, eqIdx: number, slot: number) => {
     const sub = subs[subIdx];
     const eq = sub.equipes[eqIdx];
-    return eq ? (codigoDaEquipe(servico, sub.codigo, eq, slot) ?? "") : "";
+    return eq ? (codigoDaEquipe(servico, sub.codigo, eq, { slot, slotExtra: slot }) ?? "") : "";
   };
   for (let slot = 1; slot <= servico.ciclo; slot++) {
     for (let i = 0; i < minEquipes; i++) {
       const turno = subs[0].equipes[i].turno;
       if (subs.every((_, si) => !cod(si, i, slot))) continue;
-      linhas.push({ turno: `${turno}°`, codigos: subs.map((_, si) => cod(si, i, slot)), slot });
+      linhas.push({ turno: `${turno}°`, codigos: subs.map((_, si) => cod(si, i, slot)) });
     }
   }
   for (let i = minEquipes; i < maxEquipes; i++) {
-    for (let slot = 1; slot <= servico.ciclo; slot++) {
-      const ref = subs.find((s) => s.equipes[i])!;
+    const ref = subs.find((s) => s.equipes[i])!;
+    for (let slot = 1; slot <= cicloDaEquipe(servico, ref.equipes[i]); slot++) {
       const codigos = subs.map((_, si) => cod(si, i, slot));
       if (codigos.every((c) => !c)) continue;
-      linhas.push({ turno: `${ref.equipes[i].turno}°`, codigos, slot });
+      linhas.push({ turno: `${ref.equipes[i].turno}°`, codigos });
     }
   }
 
-  const maxBlocos = Math.max(1, ...[...datasDoSlot.values()].map((l) => Math.ceil(l.length / porColuna)));
+  const datasDaLinha = (l: Linha) => porMapa[l.codigos.find((c) => c) ?? ""] ?? [];
+  const maxBlocos = Math.max(1, ...linhas.map((l) => Math.ceil(datasDaLinha(l).length / porColuna)));
   const wsC = wb.addWorksheet("CRONOGRAMA", { views: [{ state: "frozen", xSplit: 1, ySplit: 1 }] });
   wsC.addRow(["Turno", ...ordemSubs, ...Array.from({ length: maxBlocos }, (_, i) => `CRONOGRAMA${i + 1}`)]);
   estilizarCabecalho(wsC.getRow(1));
   for (const l of linhas) {
-    const blocos = chunk((datasDoSlot.get(l.slot) ?? []).map(fmtBr), porColuna).map((b) => b.join(";"));
+    const blocos = chunk(datasDaLinha(l).map(fmtBr), porColuna).map((b) => b.join(";"));
     wsC.addRow([l.turno, ...l.codigos.map((c) => (c ? ` ${c}` : "")), ...blocos]);
   }
   wsC.getColumn(1).width = 8;
@@ -105,30 +101,29 @@ export async function gerarWorkbook(d: DadosExportacao): Promise<ExcelJS.Workboo
   // ---------------- DIARIO ----------------
   const wsD = wb.addWorksheet("DIARIO", { views: [{ state: "frozen", xSplit: 3, ySplit: 1 }] });
   const colunasEquipe = servico.subs.flatMap((s) => s.equipes.map((eq) => ({ sub: s, eq })));
-  wsD.addRow(["Data", "Dia", "Posição do ciclo", ...colunasEquipe.map((c) => `${c.sub.codigo} · ${c.eq.rotulo}`)]);
+  const temExtra = !!servico.cicloExtra;
+  wsD.addRow(["Data", "Dia", "Posição do ciclo", ...(temExtra ? ["Posição trilha extra"] : []), ...colunasEquipe.map((c) => `${c.sub.codigo} · ${c.eq.rotulo}`)]);
   estilizarCabecalho(wsD.getRow(1));
   d.dias.forEach((dia, idx) => {
     const r = wsD.addRow([
       fmtBr(dia.data),
       DIAS_SEMANA_CURTO[weekday(dia.data)],
       dia.slot,
-      ...colunasEquipe.map((c) => codigoDaEquipe(servico, c.sub.codigo, c.eq, dia.slot) ?? ""),
+      ...(temExtra ? [dia.slotExtra ?? ""] : []),
+      ...colunasEquipe.map((c) => codigoDaEquipe(servico, c.sub.codigo, c.eq, dia) ?? ""),
     ]);
     if (dia.slot === 1 && idx > 0) r.border = { top: { style: "medium", color: { argb: VERDE } } };
   });
-  wsD.columns.forEach((c, i) => (c.width = i < 3 ? 14 : 19));
-  wsD.autoFilter = { from: "A1", to: { row: 1, column: 3 + colunasEquipe.length } };
+  wsD.columns.forEach((c, i) => (c.width = i < 3 + (temExtra ? 1 : 0) ? 14 : 19));
+  wsD.autoFilter = { from: "A1", to: { row: 1, column: 3 + (temExtra ? 1 : 0) + colunasEquipe.length } };
 
   // ---------------- MAPAS ----------------
   const wsM = wb.addWorksheet("MAPAS", { views: [{ state: "frozen", ySplit: 1 }] });
   wsM.addRow(["Sub", "Turno", "Equipe", "Mapa", "Posição", "Execuções", "Primeira", "Última", "Intervalo médio (dias)", "Datas"]);
   estilizarCabecalho(wsM.getRow(1));
   for (const sub of servico.subs) {
-    for (const eq of sub.equipes) {
-      for (let slot = 1; slot <= servico.ciclo; slot++) {
-        const codigo = codigoDaEquipe(servico, sub.codigo, eq, slot);
-        if (!codigo) continue;
-        const datas = datasDoSlot.get(slot) ?? [];
+    for (const { codigo, slot, equipe: eq } of mapasDaSub(servico, sub)) {
+        const datas = porMapa[codigo] ?? [];
         const intervalos = datas.slice(1).map((x, i) => (Date.parse(x) - Date.parse(datas[i])) / 86_400_000);
         const media = intervalos.length ? intervalos.reduce((a, b) => a + b, 0) / intervalos.length : null;
         wsM.addRow([
@@ -143,7 +138,6 @@ export async function gerarWorkbook(d: DadosExportacao): Promise<ExcelJS.Workboo
           media === null ? "—" : Math.round(media * 10) / 10,
           datas.map(fmtBr).join(";"),
         ]);
-      }
     }
   }
   [6, 8, 18, 18, 9, 11, 12, 12, 14, 120].forEach((w, i) => (wsM.getColumn(i + 1).width = w));

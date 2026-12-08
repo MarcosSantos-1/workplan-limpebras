@@ -65,9 +65,13 @@ export default function CronogramaDetalhePage({ params }: { params: Promise<{ id
     }
   }
 
-  const continuidade = c.continuidade?.ultimaData
+  const continuidade =
+    (c.continuidade?.ultimaData
     ? `Último dia antes do início: ${fmtBr(c.continuidade.ultimaData)} (posição ${c.continuidade.ultimoSlot}) → posição ${c.slotInicial}${c.continuidade.slotManual ? " (manual)" : ""}`
-    : `Posição inicial ${c.slotInicial}`;
+    : `Posição inicial ${c.slotInicial}`) +
+    (c.slotExtraInicial !== undefined
+      ? ` · trilha extra: ${c.continuidade?.ultimoSlotExtra ? `posição ${c.continuidade.ultimoSlotExtra} → ` : ""}posição ${c.slotExtraInicial} de ${servico.cicloExtra}${c.continuidade?.slotExtraManual ? " (manual)" : ""}`
+      : "");
 
   return (
     <>

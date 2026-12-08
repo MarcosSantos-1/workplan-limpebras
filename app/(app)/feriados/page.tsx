@@ -147,7 +147,7 @@ export default function FeriadosPage() {
                             <span className="inline-flex flex-wrap items-center gap-1.5">
                               Posição <b>{imp.slot}</b>
                               <span className="font-mono text-muted-foreground">
-                                ({mapasDoSlot(GO, imp.slot).find((x) => x.sub === "CV")?.equipes.map((e) => e.codigo.slice(-4)).join("/")}…)
+                                ({mapasDoSlot(GO, { slot: imp.slot }).find((x) => x.sub === "CV")?.equipes.map((e) => e.codigo.slice(-4)).join("/")}…)
                               </span>
                               <ArrowRight className="h-3.5 w-3.5 text-emerald-600" />
                               {fmtBr(imp.para)} ({DIAS_SEMANA_CURTO[weekday(imp.para)]})

@@ -104,10 +104,15 @@ export default function PlanoDoDiaPage() {
         <>
           <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
             <Pill className="border-emerald-500/30 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">Posição {doDia.slot} de {servico.ciclo}</Pill>
+            {servico.cicloExtra && doDia.slotExtra !== undefined && (
+              <Pill className="border-violet-500/30 bg-violet-500/15 text-violet-700 dark:text-violet-300">
+                Trilha extra: {doDia.slotExtra} de {servico.cicloExtra}
+              </Pill>
+            )}
             <span>Fonte: {origem(doDia.origem)}</span>
           </div>
           <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-4">
-            {mapasDoSlot(servico, doDia.slot).map((s) => (
+            {mapasDoSlot(servico, doDia).map((s) => (
               <div key={s.sub} className={cn("rounded-2xl p-5", GLASS_CARD)}>
                 <div className="flex items-center justify-between">
                   <Pill className={cn("text-sm", SUB_CORES[s.sub])}>{s.sub}</Pill>
@@ -180,7 +185,7 @@ export default function PlanoDoDiaPage() {
                     <span className="text-xs text-muted-foreground">{DIAS_SEMANA_CURTO[weekday(d.data)]}</span>
                   </td>
                   <td className="px-3 py-1.5 font-mono text-muted-foreground">{d.slot}</td>
-                  {mapasDoSlot(servico, d.slot).map((s) => (
+                  {mapasDoSlot(servico, d).map((s) => (
                     <td key={s.sub} className="px-3 py-1.5 font-mono text-xs">
                       {s.equipes.map((e) => e.codigo.slice(-4)).join(" · ")}
                     </td>

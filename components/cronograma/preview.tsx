@@ -6,7 +6,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Input } from "@/components/ui/input";
 import { GLASS_CARD, Pill, SUB_CORES } from "@/components/design/kit";
 import { DIAS_SEMANA_CURTO, fmtBr, todayIso, weekday } from "@/lib/plano/datas";
-import { codigoDaEquipe, equipeAtiva, type ServicoConfig } from "@/lib/plano/servicos";
+import { codigoDaEquipe, equipeAtiva, mapasDaSub, type ServicoConfig } from "@/lib/plano/servicos";
+import { datasPorMapa } from "@/lib/plano/motor";
 import type { DiaOperado, DiaPulado } from "@/lib/plano/motor";
 import { cn } from "@/lib/utils";
 
@@ -25,31 +26,16 @@ export function CronogramaPreview({
   const [busca, setBusca] = useState("");
   const hoje = todayIso();
 
-  const porSlot = useMemo(() => {
-    const m = new Map<number, string[]>();
-    for (const d of dias) m.set(d.slot, [...(m.get(d.slot) ?? []), d.data]);
-    return m;
-  }, [dias]);
+  const porMapa = useMemo(() => datasPorMapa(servico, dias), [servico, dias]);
 
   const linhasMapa = useMemo(() => {
-    const out: { sub: string; turno: number; rotulo: string; codigo: string; slot: number; datas: string[] }[] = [];
+    const out: { sub: string; rotulo: string; codigo: string; datas: string[] }[] = [];
     for (const sub of servico.subs)
-      for (const eq of sub.equipes)
-        for (let slot = 1; slot <= servico.ciclo; slot++) {
-          const codigo = codigoDaEquipe(servico, sub.codigo, eq, slot);
-          if (!codigo) continue;
-          out.push({
-            sub: sub.codigo,
-            turno: eq.turno,
-            rotulo: eq.rotulo,
-            codigo,
-            slot,
-            datas: porSlot.get(slot) ?? [],
-          });
-        }
+      for (const m of mapasDaSub(servico, sub))
+        out.push({ sub: sub.codigo, rotulo: m.equipe.rotulo, codigo: m.codigo, datas: porMapa[m.codigo] ?? [] });
     const q = busca.trim().toUpperCase();
     return q ? out.filter((l) => l.codigo.includes(q) || l.sub === q) : out;
-  }, [servico, porSlot, busca]);
+  }, [servico, porMapa, busca]);
 
   const diasFiltrados = useMemo(() => {
     const q = busca.trim();
@@ -59,7 +45,7 @@ export function CronogramaPreview({
       if (fmtBr(d.data).includes(q)) return true;
       return servico.subs.some((s) =>
         s.equipes.some((eq) =>
-          (codigoDaEquipe(servico, s.codigo, eq, d.slot) ?? "").includes(qU),
+          (codigoDaEquipe(servico, s.codigo, eq, d) ?? "").includes(qU),
         ),
       );
     });
@@ -119,10 +105,10 @@ export function CronogramaPreview({
                       <td key={s.codigo} className="px-3 py-1.5">
                         <div className="flex flex-col gap-0.5 font-mono text-xs">
                           {s.equipes
-                            .filter((eq) => equipeAtiva(eq, d.slot))
+                            .filter((eq) => equipeAtiva(eq, d))
                             .map((eq) => (
                               <span key={eq.id} title={eq.rotulo}>
-                                {codigoDaEquipe(servico, s.codigo, eq, d.slot)}
+                                {codigoDaEquipe(servico, s.codigo, eq, d)}
                               </span>
                             ))}
                         </div>
